@@ -1,0 +1,27 @@
+# Git hooks for every agent and for you (Claude, Codex, Antigravity, plain git).
+# lefthook runs these through Git's sh on Windows. Skip once: LEFTHOOK_EXCLUDE=osv git push (or git push --no-verify).
+pre-commit:
+  commands:
+    secrets:
+      run: gitleaks git --staged --redact --no-banner
+    # No ruff formatter: the repo has no ruff config and its code isn't ruff-formatted,
+    # so formatting staged files would rewrite whole files in unrelated commits.
+    # No prettier: static/index.html is hand-written and there is no node_modules.
+
+pre-push:
+  commands:
+    checks:
+      # Unit tests only (about 3.5 min). Skipped: tests/test_e2e.py (starts a server and drives
+      # installed Chrome via Playwright). The venv lives in the main checkout, so find it via
+      # the common git dir; this works from any worktree.
+      run: |
+        py="$(git rev-parse --git-common-dir)/../.venv/Scripts/python"
+        test -x "$py" || py=python
+        "$py" -m pytest tests/test_unit.py -q
+    osv:
+      # WARN-ONLY: requirements.lock currently has findings (filelock, opentelemetry-api, soupsieve).
+      # Drop the "|| echo" once they are fixed. The ":requirements.lock" form tells osv the format,
+      # because it doesn't recognise the .lock name on its own.
+      run: |
+        test -n "$(git ls-files requirements.lock)" || exit 0
+        osv-scanner scan source --lockfile=requirements.txt:requirements.lock || echo "WARN: osv-scanner findings (not blocking yet, see chore/workflow-hooks commit)"
